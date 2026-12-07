@@ -4,7 +4,7 @@
 // Live Timestamp Tapping (随手打点切句), Cloze Listening Mode (挖空精听),
 // and Bilingual Contextual Translation.
 
-import { parseListeningTranscript } from './docx-parser.js';
+import { parseListeningTranscript, parseDocxFile } from './docx-parser.js';
 import { translateParagraphs } from './translator.js';
 
 export class ListeningModule {
@@ -241,9 +241,9 @@ export class ListeningModule {
             </div>
             <div class="modal-body">
               <label class="file-pick-box">
-                <input type="file" id="script-file-input" accept=".txt,.lrc,.srt" hidden />
-                <strong>📁 选择本地文本或字幕文件</strong>
-                <span>支持 .txt（自动分句，中英隔行自动配对）、.lrc、.srt（自动导入时间轴）</span>
+                <input type="file" id="script-file-input" accept=".docx,.txt,.lrc,.srt" hidden />
+                <strong>📁 选择本地 Word (.docx) / 文本 (.txt) / 字幕 (.lrc / .srt)</strong>
+                <span>支持直接读取 Word 听力原文、纯文本（自动分句、中英隔行配对）以及带时间轴的 LRC/SRT</span>
               </label>
               <div class="form-group">
                 <label>本节听力课题标题</label>
@@ -474,8 +474,14 @@ export class ListeningModule {
     this.root.querySelector('#script-file-input')?.addEventListener('change', async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      const text = await f.text();
-      this.root.querySelector('#script-text-input').value = text;
+      try {
+        const text = f.name.toLowerCase().endsWith('.docx') ? (await parseDocxFile(f)).rawText : await f.text();
+        this.root.querySelector('#script-text-input').value = text;
+        const ti = this.root.querySelector('#script-title-input');
+        if (ti && !ti.value) ti.value = f.name.replace(/\.[^.]+$/, '');
+      } catch (err) {
+        alert('听力原文读取失败：' + err.message);
+      }
     });
 
     this.root.querySelector('#confirm-script-import')?.addEventListener('click', () => {

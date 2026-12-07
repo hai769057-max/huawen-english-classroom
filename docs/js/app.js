@@ -62,11 +62,10 @@ class ClassroomApp {
     this.exerciseSubTab = this.state.exerciseSubTab || 'paper';
 
     this.vocabRoot = document.getElementById('panel-vocab');
+    this.listenRoot = document.getElementById('panel-listening');
     this.readingRoot = document.getElementById('panel-reading');
     this.grammarRoot = document.getElementById('panel-grammar');
     this.exercisesRoot = document.getElementById('panel-exercises');
-    this.exPaperRoot = document.getElementById('ex-pane-paper');
-    this.exListenRoot = document.getElementById('ex-pane-listening');
     this.writingRoot = document.getElementById('panel-writing');
     this.settingsModal = document.getElementById('settings-modal');
 
@@ -92,7 +91,10 @@ class ClassroomApp {
     // 1. 词汇讲评
     this.vocabMod = new VocabModule(this.vocabRoot, this.state, this.saveState);
 
-    // 2. 阅读讲评 (Reading A/B/C/D + 七选五)
+    // 2. 听力讲评 (±3s / 打点切句 / 挖空精听)
+    this.listenMod = new ListeningModule(this.listenRoot, this.state, this.saveState);
+
+    // 3. 阅读讲评 (Reading A/B/C/D + 七选五)
     this.readingMod = new ExamModule(this.readingRoot, this.state, this.saveState, () => this.openSettings(), {
       storageField: 'readingPapers',
       heading: '📖 阅读讲评 · 语境融合翻译与逻辑精讲',
@@ -117,8 +119,8 @@ class ClassroomApp {
       ]
     });
 
-    // 4. 习题讲评 (完形填空 / 综合试卷 + 听力精听 ±3s)
-    this.exerciseMod = new ExamModule(this.exPaperRoot, this.state, this.saveState, () => this.openSettings(), {
+    // 5. 习题讲评 (完形填空 / 综合试卷)
+    this.exerciseMod = new ExamModule(this.exercisesRoot, this.state, this.saveState, () => this.openSettings(), {
       storageField: 'exercisePapers',
       heading: '📝 习题讲评 · 完形填空与综合试卷',
       subtitle: '支持 15 空完形填空原文嵌空联动、周测/月考整卷自动分节、答案速查与班级高频错题统计排序',
@@ -129,9 +131,8 @@ class ClassroomApp {
         { type: 'reading', icon: '📋', title: '导入单项/专题习题', desc: '支持自由导入练习文本与选项，点击选项即可标定标准答案' }
       ]
     });
-    this.listenMod = new ListeningModule(this.exListenRoot, this.state, this.saveState);
 
-    // 5. 写作 (读后续写 + 应用文)
+    // 6. 写作 (读后续写 + 应用文)
     this.writingMod = new WritingModule(this.writingRoot, this.state, this.saveState);
 
     // Bottom-Left Scroll-Synced Pen Box + Roll Call + Timer
@@ -177,47 +178,26 @@ class ClassroomApp {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     });
     this.vocabRoot.classList.toggle('hidden', tab !== 'vocab');
+    this.listenRoot.classList.toggle('hidden', tab !== 'listening');
     this.readingRoot.classList.toggle('hidden', tab !== 'reading');
     this.grammarRoot.classList.toggle('hidden', tab !== 'grammar');
     this.exercisesRoot.classList.toggle('hidden', tab !== 'exercises');
     this.writingRoot.classList.toggle('hidden', tab !== 'writing');
 
     if (tab === 'vocab') this.vocabMod.render();
+    else if (tab === 'listening') this.listenMod.render();
     else if (tab === 'reading') this.readingMod.render();
     else if (tab === 'grammar') this.grammarMod.render();
-    else if (tab === 'exercises') this.switchExerciseSub(this.exerciseSubTab);
+    else if (tab === 'exercises') this.exerciseMod.render();
     else if (tab === 'writing') this.writingMod.render();
 
-    const wbKey = tab === 'exercises' ? `exercises:${this.exerciseSubTab}` : tab;
-    this.whiteboard.setActiveTab(wbKey);
-    this.saveState();
-  }
-
-  switchExerciseSub(sub) {
-    this.exerciseSubTab = sub;
-    this.state.exerciseSubTab = sub;
-    document.querySelectorAll('[data-ex-sub]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.exSub === sub);
-    });
-    this.exPaperRoot.classList.toggle('hidden', sub !== 'paper');
-    this.exListenRoot.classList.toggle('hidden', sub !== 'listening');
-
-    if (sub === 'paper') this.exerciseMod.render();
-    else this.listenMod.render();
-
-    if (this.activeTab === 'exercises') {
-      this.whiteboard.setActiveTab(`exercises:${sub}`);
-    }
+    this.whiteboard.setActiveTab(tab);
     this.saveState();
   }
 
   bindGlobalUI() {
     document.querySelectorAll('.nav-tab').forEach(btn => {
       btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
-    });
-
-    document.querySelectorAll('[data-ex-sub]').forEach(btn => {
-      btn.addEventListener('click', () => this.switchExerciseSub(btn.dataset.exSub));
     });
 
     document.getElementById('btn-top-whiteboard')?.addEventListener('click', () => {
@@ -261,7 +241,7 @@ class ClassroomApp {
       }
 
       if (this.activeTab === 'vocab') this.vocabMod.handleKey(e);
-      else if (this.activeTab === 'exercises' && this.exerciseSubTab === 'listening') this.listenMod.handleKey(e);
+      else if (this.activeTab === 'listening') this.listenMod.handleKey(e);
     });
   }
 
