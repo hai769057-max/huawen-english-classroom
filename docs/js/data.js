@@ -1,12 +1,13 @@
-// Clean Blank-Slate Configuration & Reference Tools for 深圳市华文高级中学
+// Clean Blank-Slate Configuration & Reference Tools for Welcome to Ella's English class
 // Zero preloaded demo textbooks/papers — ready for teacher's real materials.
-// Keeps analytical reference dictionaries (Gaokao Secondary Meanings + Writing Upgrade Micro-Skills).
 
-export const DEFAULT_SCHOOL_NAME = '深圳市华文高级中学';
+export const DEFAULT_BRAND_TITLE = "Welcome to Ella’s English class";
 
 // Empty initial arrays — teacher imports their own real units, papers & listening audio
 export const INITIAL_VOCAB_UNITS = [];
-export const INITIAL_EXAM_PAPERS = [];
+export const INITIAL_READING_PAPERS = [];
+export const INITIAL_GRAMMAR_PAPERS = [];
+export const INITIAL_EXERCISE_PAPERS = [];
 export const INITIAL_LISTENING_LESSON = {
   title: '',
   audioUrl: '',

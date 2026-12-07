@@ -51,8 +51,8 @@ export class VocabModule {
         <div class="vocab-shell">
           <div class="vocab-header">
             <div class="vocab-title-group">
-              <h2 class="vocab-brand">🌅 英语早读自动化神器 · 配图助记词库</h2>
-              <p class="vocab-book-meta">${escapeHtml(this.state.schoolName)} · 已清空示例教材，直接导入你的真实单元词表即可开读</p>
+              <h2 class="vocab-brand">🌅 词汇讲评 · 早读自动化与配图助记</h2>
+              <p class="vocab-book-meta">${escapeHtml(this.state.brandTitle)} · 直接导入单元词表即可开讲、配图助记与听写</p>
             </div>
           </div>
           <div class="empty-hub">
@@ -493,7 +493,7 @@ export class VocabModule {
       this.state.vocabUnits.push({
         id: 'custom-unit-' + Date.now(),
         publisher: '教师自编',
-        book: `${this.state.schoolName} · 教师自编早读词库`,
+        book: `${this.state.brandTitle} · 词汇讲评词库`,
         unitTag: unitTitle,
         words: parsed
       });

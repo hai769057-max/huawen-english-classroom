@@ -1,47 +1,57 @@
-// Classroom Interactive Toolbox:
-// 1. Multi-input Whiteboard Annotation Layer (Mouse + Stylus Pressure + Touch Finger + Eraser + Straight Underline + Highlighter + Undo)
+// Classroom Interactive Toolbox for Ella's English Class:
+// 1. Document-Anchored Scroll-Synced Whiteboard Pen Box (Docked Bottom-Left)
+//    - Strokes move in lockstep with page scroll!
+//    - Collapsing the pen box OR switching to Touch/Browse NEVER deletes ink!
+//    - Clearing ink keeps your current pen active (no tedious re-switching)!
+//    - Separate "清屏退出" button clears ink + exits drawing + collapses box.
+//    - Colors: Black, Blue, Red, Green, Amber; adjustable pen width & adjustable eraser size.
 // 2. Fair Random Roll Call (随机点名)
-// 3. Gaokao Exam Countdown Timer (高考限时倒计时 + 轻柔铃声)
+// 3. Gaokao Exam Countdown Timer (限时倒计时)
 
 export class WhiteboardAnnotator {
-  constructor(canvasEl, toolbarEl) {
+  constructor(canvasEl, boxEl) {
     this.canvas = canvasEl;
     this.ctx = canvasEl.getContext('2d');
-    this.toolbar = toolbarEl;
+    this.box = boxEl;
 
-    this.open = false;       // Toolbar visible?
-    this.drawingEnabled = false; // Capturing pointer events?
+    this.tabKey = 'reading';
+    this.strokesByTab = {}; // { [tabKey]: Array<StrokeOp> }
+
+    this.boxExpanded = true;     // Pen box expanded at bottom-left?
+    this.drawingEnabled = false; // Currently intercepting pointer events to draw?
     this.hiddenInk = false;
 
     // Tools: 'pen' | 'line' | 'highlighter' | 'eraser'
     this.tool = 'pen';
-    this.color = '#EF4444';
-    this.size = 4;
-    this.eraserSize = 26;
+    this.color = '#EF4444'; // Default Red; supports Black, Blue, Red, Green, Amber
+    this.penSize = 4;
+    this.eraserSize = 28;
 
     this.isPointerDown = false;
     this.activePointerId = null;
-    this.startPt = null;
-    this.lastPt = null;
-    this.undoStack = [];
-    this.previewSnapshot = null;
+    this.currentStroke = null;
+    this.rafScrollPending = false;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('scroll', () => this.scheduleRedraw(), { passive: true });
     this.bindCanvasEvents();
-    this.renderToolbar();
+    this.syncState();
+    this.renderPenBox();
+  }
+
+  get strokes() {
+    if (!this.strokesByTab[this.tabKey]) this.strokesByTab[this.tabKey] = [];
+    return this.strokesByTab[this.tabKey];
+  }
+
+  setActiveTab(tabKey) {
+    this.tabKey = tabKey || 'default';
+    this.scheduleRedraw();
+    this.renderPenBox();
   }
 
   resize() {
-    // Preserve existing drawing on resize
-    let saved = null;
-    if (this.canvas.width > 0 && this.canvas.height > 0) {
-      saved = document.createElement('canvas');
-      saved.width = this.canvas.width;
-      saved.height = this.canvas.height;
-      saved.getContext('2d').drawImage(this.canvas, 0, 0);
-    }
-
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -50,55 +60,105 @@ export class WhiteboardAnnotator {
     this.canvas.style.width = w + 'px';
     this.canvas.style.height = h + 'px';
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    if (saved) {
-      this.ctx.drawImage(saved, 0, 0, w, h);
-    }
+    this.redraw();
   }
 
+  scheduleRedraw() {
+    if (this.rafScrollPending) return;
+    this.rafScrollPending = true;
+    requestAnimationFrame(() => {
+      this.rafScrollPending = false;
+      this.redraw();
+    });
+  }
+
+  // Toggle from top shortcut if clicked — expands pen box without deleting ink
   toggleOpen() {
-    this.open = !this.open;
-    this.drawingEnabled = this.open;
-    this.syncOverlayState();
-    this.renderToolbar();
+    if (!this.boxExpanded) {
+      this.boxExpanded = true;
+      this.drawingEnabled = true;
+    } else {
+      this.drawingEnabled = !this.drawingEnabled;
+    }
+    this.syncState();
+    this.renderPenBox();
   }
 
-  setDrawingEnabled(enabled) {
-    this.drawingEnabled = enabled;
-    this.syncOverlayState();
-    this.renderToolbar();
-  }
-
-  syncOverlayState() {
+  syncState() {
     this.canvas.classList.toggle('wb-active', this.drawingEnabled);
     this.canvas.classList.toggle('wb-hidden', this.hiddenInk);
     this.canvas.classList.toggle('wb-eraser-cursor', this.drawingEnabled && this.tool === 'eraser');
-    this.toolbar.classList.toggle('hidden', !this.open);
     const topBtn = document.getElementById('btn-top-whiteboard');
-    if (topBtn) topBtn.classList.toggle('top-btn-active', this.open && this.drawingEnabled);
+    if (topBtn) topBtn.classList.toggle('top-btn-active', this.drawingEnabled);
   }
 
-  pushSnapshot() {
-    if (this.undoStack.length >= 25) this.undoStack.shift();
-    this.undoStack.push(this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height));
+  redraw() {
+    const ctx = this.ctx;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    if (this.hiddenInk) return;
+
+    const sx = window.scrollX;
+    const sy = window.scrollY;
+    ctx.save();
+    ctx.translate(-sx, -sy);
+
+    for (const op of this.strokes) {
+      this.drawStrokeOp(ctx, op);
+    }
+    if (this.currentStroke) {
+      this.drawStrokeOp(ctx, this.currentStroke);
+    }
+    ctx.restore();
   }
 
-  undo() {
-    if (!this.undoStack.length) return;
-    const prev = this.undoStack.pop();
-    this.ctx.putImageData(prev, 0, 0);
-  }
+  drawStrokeOp(ctx, op) {
+    const pts = op.points;
+    if (!pts || !pts.length) return;
 
-  clearAll() {
-    this.pushSnapshot();
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (op.type === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.lineWidth = op.size;
+    } else if (op.type === 'highlighter') {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = hexToRgba(op.color, 0.3);
+      ctx.lineWidth = Math.max(16, op.size * 4);
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = op.color;
+      ctx.lineWidth = op.size;
+    }
+
+    ctx.beginPath();
+    if (op.type === 'line' && pts.length >= 2) {
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+    } else if (pts.length === 1) {
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[0].x + 0.1, pts[0].y + 0.1);
+      ctx.stroke();
+    } else {
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   bindCanvasEvents() {
-    const getPt = (e) => ({
-      x: e.clientX,
-      y: e.clientY,
-      pressure: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.65,
+    const toDocPt = (e) => ({
+      x: e.clientX + window.scrollX,
+      y: e.clientY + window.scrollY,
+      p: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.65,
       isStylusEraser: e.pointerType === 'pen' && e.buttons === 32
     });
 
@@ -112,167 +172,242 @@ export class WhiteboardAnnotator {
       this.hiddenInk = false;
       this.canvas.classList.remove('wb-hidden');
 
-      this.pushSnapshot();
-      const pt = getPt(e);
-      this.startPt = pt;
-      this.lastPt = pt;
+      const pt = toDocPt(e);
+      const effectiveType = pt.isStylusEraser ? 'eraser' : this.tool;
+      const effectiveSize = effectiveType === 'eraser'
+        ? this.eraserSize
+        : (effectiveType === 'pen' ? Math.max(1.5, this.penSize * (0.75 + pt.p * 0.45)) : this.penSize);
 
-      if (this.tool === 'line') {
-        this.previewSnapshot = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
-      } else {
-        this.drawSegment(pt, pt, pt.isStylusEraser);
-      }
+      this.currentStroke = {
+        type: effectiveType,
+        color: this.color,
+        size: effectiveSize,
+        points: [pt]
+      };
+      this.redraw();
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (!this.isPointerDown || e.pointerId !== this.activePointerId) return;
+      if (!this.isPointerDown || e.pointerId !== this.activePointerId || !this.currentStroke) return;
       e.preventDefault();
-      const pt = getPt(e);
+      const pt = toDocPt(e);
 
-      if (this.tool === 'line' && !pt.isStylusEraser) {
-        if (this.previewSnapshot) {
-          this.ctx.putImageData(this.previewSnapshot, 0, 0);
-        }
-        // Gently snap to horizontal underline when angle is close to horizontal
-        const dy = Math.abs(pt.y - this.startPt.y);
-        const dx = Math.abs(pt.x - this.startPt.x);
-        const targetPt = (dx > 20 && dy < 12) ? { ...pt, y: this.startPt.y } : pt;
-        this.drawStraightLine(this.startPt, targetPt);
+      if (this.currentStroke.type === 'line') {
+        const start = this.currentStroke.points[0];
+        const dy = Math.abs(pt.y - start.y);
+        const dx = Math.abs(pt.x - start.x);
+        const snapped = (dx > 20 && dy < 14) ? { ...pt, y: start.y } : pt;
+        this.currentStroke.points = [start, snapped];
+        this.redraw();
       } else {
-        this.drawSegment(this.lastPt, pt, pt.isStylusEraser);
-        this.lastPt = pt;
+        const prev = this.currentStroke.points[this.currentStroke.points.length - 1];
+        this.currentStroke.points.push(pt);
+        // Fast incremental draw for silky-smooth stylus latency
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.translate(-window.scrollX, -window.scrollY);
+        this.drawStrokeOp(ctx, {
+          type: this.currentStroke.type,
+          color: this.currentStroke.color,
+          size: this.currentStroke.size,
+          points: [prev, pt]
+        });
+        ctx.restore();
       }
     });
 
-    const endStroke = (e) => {
+    const finishStroke = (e) => {
       if (!this.isPointerDown || e.pointerId !== this.activePointerId) return;
       this.isPointerDown = false;
       this.activePointerId = null;
-      this.previewSnapshot = null;
+      if (this.currentStroke) {
+        this.strokes.push(this.currentStroke);
+        this.currentStroke = null;
+        this.redraw();
+        this.renderPenBox();
+      }
       try { this.canvas.releasePointerCapture(e.pointerId); } catch {}
     };
 
-    this.canvas.addEventListener('pointerup', endStroke);
-    this.canvas.addEventListener('pointercancel', endStroke);
+    this.canvas.addEventListener('pointerup', finishStroke);
+    this.canvas.addEventListener('pointercancel', finishStroke);
   }
 
-  drawSegment(from, to, forceEraser) {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+  undo() {
+    if (!this.strokes.length) return;
+    this.strokes.pop();
+    this.redraw();
+    this.renderPenBox();
+  }
 
-    const effectiveTool = forceEraser ? 'eraser' : this.tool;
-    if (effectiveTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.strokeStyle = 'rgba(0,0,0,1)';
-      ctx.lineWidth = this.eraserSize;
-    } else if (effectiveTool === 'highlighter') {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = hexToRgba(this.color, 0.28);
-      ctx.lineWidth = Math.max(16, this.size * 4.5);
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = this.color;
-      ctx.lineWidth = Math.max(1.8, this.size * (0.65 + to.pressure * 0.7));
+  // Clear ink ONLY — keeps current pen active & ready to write!
+  clearKeepPen() {
+    this.strokesByTab[this.tabKey] = [];
+    this.currentStroke = null;
+    this.hiddenInk = false;
+    this.redraw();
+    this.renderPenBox();
+  }
+
+  // Clear ink AND exit drawing mode AND collapse box cleanly
+  clearAndExit() {
+    this.strokesByTab[this.tabKey] = [];
+    this.currentStroke = null;
+    this.drawingEnabled = false;
+    this.boxExpanded = false;
+    this.redraw();
+    this.syncState();
+    this.renderPenBox();
+  }
+
+  renderPenBox() {
+    const strokeCount = this.strokes.length;
+
+    // Collapsed dock pill at bottom-left (INK STAYS VISIBLE & SCROLL-SYNCED!)
+    if (!this.boxExpanded) {
+      this.box.innerHTML = `
+        <div class="penbox-collapsed">
+          <button class="penbox-fab ${this.drawingEnabled ? 'fab-writing' : ''}" id="pb-expand" title="展开左下角笔盒（所有笔迹已保留并随屏滚动）">
+            <span class="fab-icon">✏️</span>
+            <span>笔盒</span>
+            ${strokeCount > 0 ? `<span class="fab-count">${strokeCount}</span>` : ''}
+          </button>
+        </div>
+      `;
+      this.box.querySelector('#pb-expand')?.addEventListener('click', () => {
+        this.boxExpanded = true;
+        this.renderPenBox();
+      });
+      return;
     }
 
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  drawStraightLine(from, to) {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.strokeStyle = this.color;
-    ctx.lineWidth = Math.max(2.5, this.size);
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  renderToolbar() {
     const colors = [
-      { hex: '#EF4444', name: '重点红' },
-      { hex: '#2563EB', name: '从句蓝' },
-      { hex: '#10B981', name: '同义绿' },
+      { hex: '#111827', name: '黑色' },
+      { hex: '#2563EB', name: '蓝色' },
+      { hex: '#EF4444', name: '红色' },
+      { hex: '#10B981', name: '绿色' },
       { hex: '#F59E0B', name: '荧光黄' }
     ];
 
-    this.toolbar.innerHTML = `
-      <div class="wb-bar-inner">
-        <span class="wb-badge">✍️ 白板批注（支持鼠标/触屏/手写笔）</span>
-        <div class="wb-divider"></div>
-        <button class="wb-btn ${this.drawingEnabled && this.tool === 'pen' ? 'active' : ''}" data-wb-tool="pen" title="手写细钢笔（圈点主谓宾）">🖊 钢笔</button>
-        <button class="wb-btn ${this.drawingEnabled && this.tool === 'line' ? 'active' : ''}" data-wb-tool="line" title="给句子拉直下划线（自动水平吸附）">📏 划线</button>
-        <button class="wb-btn ${this.drawingEnabled && this.tool === 'highlighter' ? 'active' : ''}" data-wb-tool="highlighter" title="半透明荧光笔（不遮挡英文原字）">🖍 荧光笔</button>
-        <button class="wb-btn ${this.drawingEnabled && this.tool === 'eraser' ? 'active' : ''}" data-wb-tool="eraser" title="局部橡皮擦（也可直接用触控笔尾端擦除）">🧽 橡皮擦</button>
-        <div class="wb-divider"></div>
-        <div class="wb-colors">
-          ${colors.map(c => `
-            <button class="wb-color-dot ${this.color === c.hex ? 'active' : ''}" data-wb-color="${c.hex}" style="background:${c.hex}" title="${c.name}"></button>
-          `).join('')}
+    const isEraser = this.tool === 'eraser';
+    const curPreviewSize = isEraser ? Math.min(28, Math.max(10, Math.round(this.eraserSize * 0.45))) : Math.min(20, Math.max(4, this.penSize + 2));
+
+    this.box.innerHTML = `
+      <div class="penbox-card">
+        <!-- Row 1: Status + Collapse (Collapse keeps ink!) -->
+        <div class="pb-header">
+          <span class="pb-title">
+            ✏️ 笔盒
+            <span class="pb-mode-pill ${this.drawingEnabled ? 'pill-on' : 'pill-browse'}">
+              ${this.drawingEnabled ? (isEraser ? '橡皮擦中' : '书写中 · 随屏滚动') : '触屏浏览 · 笔迹保留'}
+            </span>
+          </span>
+          <button class="pb-mini-btn" id="pb-collapse" title="收起笔盒（不清除任何笔迹）">收起 ▾</button>
         </div>
-        <div class="wb-size-wrap" title="调节笔触 / 橡皮大小">
-          <span>${this.tool === 'eraser' ? '橡皮' : '粗细'}</span>
-          <input type="range" id="wb-size-slider" min="${this.tool === 'eraser' ? 12 : 2}" max="${this.tool === 'eraser' ? 64 : 10}" step="1" value="${this.tool === 'eraser' ? this.eraserSize : this.size}" />
+
+        <!-- Row 2: Tools (Pen / Line / Highlighter / Eraser / Touch-Scroll) -->
+        <div class="pb-tools-row">
+          <button class="pb-tool ${this.drawingEnabled && this.tool === 'pen' ? 'active' : ''}" data-pb-tool="pen">🖊 钢笔</button>
+          <button class="pb-tool ${this.drawingEnabled && this.tool === 'line' ? 'active' : ''}" data-pb-tool="line">📏 划线</button>
+          <button class="pb-tool ${this.drawingEnabled && this.tool === 'highlighter' ? 'active' : ''}" data-pb-tool="highlighter">🖍 荧光笔</button>
+          <button class="pb-tool ${this.drawingEnabled && this.tool === 'eraser' ? 'active' : ''}" data-pb-tool="eraser">🧽 橡皮</button>
+          <button class="pb-tool pb-touch-btn ${!this.drawingEnabled ? 'active-touch' : ''}" id="pb-touch-mode" title="切回触屏滚动和点击按钮，已写的字保留并跟屏幕一起动">👆 触屏</button>
         </div>
-        <div class="wb-divider"></div>
-        <button class="wb-btn" id="wb-undo" title="撤销上一笔">↩ 撤销</button>
-        <button class="wb-btn" id="wb-toggle-vis" title="隐藏或显示当前笔迹">${this.hiddenInk ? '👁 显示笔迹' : '🙈 隐藏笔迹'}</button>
-        <button class="wb-btn wb-danger" id="wb-clear" title="清空全部手写笔迹">🗑 清空</button>
-        <button class="wb-btn ${!this.drawingEnabled ? 'active' : ''}" id="wb-browse-mode" title="暂时切回正常鼠标点击网页（笔迹保留）">🖱 浏览</button>
-        <button class="wb-close" id="wb-close-bar" title="关闭批注栏">✕</button>
+
+        <!-- Row 3: Colors (Black, Blue, Red, Green, Amber) -->
+        <div class="pb-colors-row">
+          <span class="pb-label">颜色</span>
+          <div class="pb-color-dots">
+            ${colors.map(c => `
+              <button class="pb-dot ${this.color === c.hex ? 'active' : ''}" data-pb-color="${c.hex}" style="background:${c.hex}" title="${c.name}"></button>
+            `).join('')}
+          </div>
+          <span class="pb-preview-dot" style="width:${curPreviewSize}px;height:${curPreviewSize}px;background:${isEraser ? '#FFFFFF' : this.color};border:${isEraser ? '2px dashed #94A3B8' : 'none'}"></span>
+        </div>
+
+        <!-- Row 4: Thickness / Eraser Size Slider -->
+        <div class="pb-slider-row">
+          <span class="pb-label">${isEraser ? '橡皮大小' : '笔触粗细'}</span>
+          <input type="range" id="pb-size-range" min="${isEraser ? 12 : 1}" max="${isEraser ? 72 : 14}" step="1" value="${isEraser ? this.eraserSize : this.penSize}" />
+          <span class="pb-size-val" id="pb-size-val">${isEraser ? this.eraserSize : this.penSize}px</span>
+        </div>
+
+        <!-- Row 5: Undo / Clear (Keep Pen!) / Hide-Show / Clear & Exit -->
+        <div class="pb-actions-row">
+          <button class="pb-act" id="pb-undo" ${strokeCount === 0 ? 'disabled' : ''}>↩ 撤销</button>
+          <button class="pb-act" id="pb-toggle-vis">${this.hiddenInk ? '👁 显字' : '🙈 隐字'}</button>
+          <button class="pb-act pb-act-clear" id="pb-clear-keep" title="清空笔迹但继续保留手里的笔，不用重新选笔">🧹 清屏</button>
+          <button class="pb-act pb-act-exit" id="pb-clear-exit" title="清空全部笔迹并退出笔盒">✕ 清屏退出</button>
+        </div>
       </div>
     `;
 
-    this.toolbar.querySelectorAll('[data-wb-tool]').forEach(btn => {
+    // Bind tool buttons
+    this.box.querySelectorAll('[data-pb-tool]').forEach(btn => {
       btn.addEventListener('click', () => {
-        this.tool = btn.dataset.wbTool;
+        this.tool = btn.dataset.pbTool;
         this.drawingEnabled = true;
-        this.syncOverlayState();
-        this.renderToolbar();
+        this.hiddenInk = false;
+        this.syncState();
+        this.redraw();
+        this.renderPenBox();
       });
     });
 
-    this.toolbar.querySelectorAll('[data-wb-color]').forEach(btn => {
+    // Touch/Browse mode (keeps all ink visible & scroll-synced!)
+    this.box.querySelector('#pb-touch-mode')?.addEventListener('click', () => {
+      this.drawingEnabled = false;
+      this.syncState();
+      this.renderPenBox();
+    });
+
+    // Color dots (clicking any color switches back from eraser to pen & activates writing)
+    this.box.querySelectorAll('[data-pb-color]').forEach(btn => {
       btn.addEventListener('click', () => {
-        this.color = btn.dataset.wbColor;
+        this.color = btn.dataset.pbColor;
         if (this.tool === 'eraser') this.tool = 'pen';
         this.drawingEnabled = true;
-        this.syncOverlayState();
-        this.renderToolbar();
+        this.hiddenInk = false;
+        this.syncState();
+        this.renderPenBox();
       });
     });
 
-    this.toolbar.querySelector('#wb-size-slider')?.addEventListener('input', (e) => {
+    // Size slider (updates pen width OR eraser size live)
+    const slider = this.box.querySelector('#pb-size-range');
+    slider?.addEventListener('input', (e) => {
       const v = Number(e.target.value);
       if (this.tool === 'eraser') this.eraserSize = v;
-      else this.size = v;
+      else this.penSize = v;
+      const valEl = this.box.querySelector('#pb-size-val');
+      if (valEl) valEl.textContent = v + 'px';
+      const dot = this.box.querySelector('.pb-preview-dot');
+      if (dot) {
+        const px = this.tool === 'eraser' ? Math.min(28, Math.max(10, Math.round(v * 0.45))) : Math.min(20, Math.max(4, v + 2));
+        dot.style.width = px + 'px';
+        dot.style.height = px + 'px';
+      }
     });
 
-    this.toolbar.querySelector('#wb-undo')?.addEventListener('click', () => this.undo());
-    this.toolbar.querySelector('#wb-clear')?.addEventListener('click', () => this.clearAll());
-    this.toolbar.querySelector('#wb-toggle-vis')?.addEventListener('click', () => {
-      this.hiddenInk = !this.hiddenInk;
-      this.syncOverlayState();
-      this.renderToolbar();
-    });
-    this.toolbar.querySelector('#wb-browse-mode')?.addEventListener('click', () => {
-      this.setDrawingEnabled(!this.drawingEnabled);
-    });
-    this.toolbar.querySelector('#wb-close-bar')?.addEventListener('click', () => {
-      this.open = false;
+    // Collapse pen box (KEEPS ink visible & scroll-synced, switches to touch-browse so teacher can tap screen!)
+    this.box.querySelector('#pb-collapse')?.addEventListener('click', () => {
+      this.boxExpanded = false;
       this.drawingEnabled = false;
-      this.syncOverlayState();
+      this.syncState();
+      this.renderPenBox();
     });
+
+    this.box.querySelector('#pb-undo')?.addEventListener('click', () => this.undo());
+    this.box.querySelector('#pb-toggle-vis')?.addEventListener('click', () => {
+      this.hiddenInk = !this.hiddenInk;
+      this.syncState();
+      this.redraw();
+      this.renderPenBox();
+    });
+    // Clear ink ONLY — keeps current pen & color active!
+    this.box.querySelector('#pb-clear-keep')?.addEventListener('click', () => this.clearKeepPen());
+    // Clear & Exit completely
+    this.box.querySelector('#pb-clear-exit')?.addEventListener('click', () => this.clearAndExit());
   }
 }
 
@@ -336,14 +471,8 @@ export class RollCallModal {
     `;
 
     this.modal.querySelector('#rc-close')?.addEventListener('click', () => this.close());
-    this.modal.querySelector('#rc-edit-roster')?.addEventListener('click', () => {
-      this.editing = true;
-      this.render();
-    });
-    this.modal.querySelector('#rc-cancel-edit')?.addEventListener('click', () => {
-      this.editing = false;
-      this.render();
-    });
+    this.modal.querySelector('#rc-edit-roster')?.addEventListener('click', () => { this.editing = true; this.render(); });
+    this.modal.querySelector('#rc-cancel-edit')?.addEventListener('click', () => { this.editing = false; this.render(); });
     this.modal.querySelector('#rc-save-roster')?.addEventListener('click', () => {
       const raw = this.modal.querySelector('#rc-roster-text')?.value || '';
       const names = raw.split(/[\n,，、\s]+/).map(s => s.trim()).filter(Boolean);
@@ -370,7 +499,6 @@ export class RollCallModal {
       this.pickedSet.clear();
       pool = [...roster];
     }
-
     this.spinning = true;
     const nameEl = this.modal.querySelector('#rc-display-name');
     let ticks = 0;

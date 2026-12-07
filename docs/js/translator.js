@@ -116,7 +116,7 @@ async function translateWithLLMContext(paragraphs, settings, onProgress) {
   if (onProgress) onProgress(1, 1);
 
   const numbered = paragraphs.map((p, idx) => `[P${idx + 1}] ${p.en}`).join('\n\n');
-  const systemPrompt = `你是中国重点高中英语特级教师（深圳市华文高级中学）。请结合整篇文章的上下文语境，将每一段英文翻译成自然、准确、符合高考英语阅读教学标准的中文（注意处理一词多义、熟词生义与长难句语序，不要生硬直译）。严格返回 JSON 数组，格式为 [{"index":1,"zh":"..."}, ...]，不要输出其他多余说明。`;
+  const systemPrompt = `你是中国重点高中英语特级教师。请结合整篇文章的上下文语境，将每一段英文翻译成自然、准确、符合高考英语阅读教学标准的中文（注意处理一词多义、熟词生义与长难句语序，不要生硬直译）。严格返回 JSON 数组，格式为 [{"index":1,"zh":"..."}, ...]，不要输出其他多余说明。`;
 
   const resp = await fetch(endpoint, {
     method: 'POST',

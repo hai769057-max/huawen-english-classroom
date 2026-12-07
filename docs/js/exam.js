@@ -11,11 +11,22 @@ import {
 } from './translator.js';
 
 export class ExamModule {
-  constructor(rootEl, state, onSave, onOpenSettings) {
+  constructor(rootEl, state, onSave, onOpenSettings, config = {}) {
     this.root = rootEl;
     this.state = state;
     this.onSave = onSave;
     this.onOpenSettings = onOpenSettings;
+    this.config = Object.assign({
+      storageField: 'readingPapers',
+      heading: '📖 阅读讲评 · 语境融合翻译',
+      subtitle: '支持阅读理解 A/B/C/D 与七选五讲评，融合语境翻译、熟词生义与长难句拆解',
+      defaultPreset: 'reading',
+      quickCards: [
+        { type: 'reading', icon: '📖', title: '导入阅读理解 (A/B/C/D)', desc: '左右分栏讲评、单段语境翻译、熟词生义与长难句拆解' },
+        { type: 'seven_five', icon: '🧩', title: '导入七选五 (阅读第二节)', desc: '原文嵌空 + A–G 候选句池 + 代词/转折词逻辑线索高亮' },
+        { type: 'auto', icon: '📑', title: '多篇阅读整套导入', desc: '一次上传含多篇阅读或七选五的 Word / 文本自动分节' }
+      ]
+    }, config);
 
     this.paperIdx = 0;
     this.sectionIdx = 0;
@@ -31,15 +42,21 @@ export class ExamModule {
     this.translating = false;
     this.translateStatus = '';
 
-    // Upload modal state
-    this.uploadMode = 'new_paper'; // 'new_paper' | 'append_section'
-    this.uploadPresetType = 'auto'; // 'auto' | 'reading' | 'seven_five' | 'cloze' | 'grammar'
+    this.uploadMode = 'new_paper';
+    this.uploadPresetType = this.config.defaultPreset;
+  }
+
+  get papersList() {
+    const field = this.config.storageField;
+    if (!this.state[field]) this.state[field] = [];
+    return this.state[field];
   }
 
   get currentPaper() {
-    if (!this.state.examPapers.length) return null;
-    if (this.paperIdx >= this.state.examPapers.length) this.paperIdx = 0;
-    return this.state.examPapers[this.paperIdx];
+    const list = this.papersList;
+    if (!list.length) return null;
+    if (this.paperIdx >= list.length) this.paperIdx = 0;
+    return list[this.paperIdx];
   }
 
   get currentSection() {
@@ -59,46 +76,28 @@ export class ExamModule {
         <div class="exam-shell">
           <div class="exam-banner">
             <div class="exam-banner-left">
-              <h2 class="exam-paper-title">📝 新高考英语全题型试卷讲评 · 语境融合翻译</h2>
-              <div class="exam-paper-sub">${escapeHtml(this.state.schoolName)} · 已清空示例教材，随时导入你的真实周测/月考/模考试卷</div>
+              <h2 class="exam-paper-title">${escapeHtml(this.config.heading)}</h2>
+              <div class="exam-paper-sub">${escapeHtml(this.config.subtitle)}</div>
             </div>
             <div class="exam-banner-right">
               <span class="banner-pill">当前译库：${escapeHtml(transModeInfo.name)}</span>
-              <button class="btn-banner-upload" id="btn-empty-upload-auto">📤 上传试卷 (.docx / .txt)</button>
+              <button class="btn-banner-upload" id="btn-empty-upload-auto">📤 上传 Word / 文本</button>
             </div>
           </div>
 
           <div class="empty-hub">
             <div class="empty-hub-icon">📂</div>
-            <h3>暂未导入试卷，请选择对应题型一键导入测试</h3>
-            <p class="muted">支持离线直读 Word（<code>.docx</code>）、纯文本（<code>.txt</code>）、课件包（<code>.json</code>）或直接复制粘贴试题内容；导入后自动启用融合语境翻译、熟词生义标亮、长难句拆解与手写笔批注。</p>
+            <h3>暂未导入课件，请选择下方入口快速上传或粘贴</h3>
+            <p class="muted">支持离线直读 Word（<code>.docx</code>）、纯文本（<code>.txt</code>）、课件包（<code>.json</code>）或直接复制粘贴内容；导入后即可使用融合语境翻译、熟词生义标亮、长难句拆解与左下角随屏滚动笔盒批注。</p>
 
             <div class="type-launch-grid">
-              <button class="type-launch-card" data-quick-import="auto">
-                <span class="tl-icon">📑</span>
-                <strong>整卷自动分节导入</strong>
-                <span>一次粘贴/上传含阅读、七选五、完形、语法的完整试卷</span>
-              </button>
-              <button class="type-launch-card" data-quick-import="reading">
-                <span class="tl-icon">📖</span>
-                <strong>导入阅读理解 (A/B/C/D)</strong>
-                <span>左右分栏讲评、单段语境翻译、熟词生义与长难句拆解</span>
-              </button>
-              <button class="type-launch-card" data-quick-import="seven_five">
-                <span class="tl-icon">🧩</span>
-                <strong>导入七选五 (阅读第二节)</strong>
-                <span>原文嵌空 + A–G 候选句池 + 代词/转折词逻辑线索自动标亮</span>
-              </button>
-              <button class="type-launch-card" data-quick-import="cloze">
-                <span class="tl-icon">🎯</span>
-                <strong>导入完形填空 (15空)</strong>
-                <span>15 空嵌入原文互动，点空直达右侧 A/B/C/D 语境解析</span>
-              </button>
-              <button class="type-launch-card" data-quick-import="grammar">
-                <span class="tl-icon">🔤</span>
-                <strong>导入语法填空 (10空)</strong>
-                <span>自动区分有/无提示词，课堂逐空点击揭晓答案与语法考点</span>
-              </button>
+              ${this.config.quickCards.map(c => `
+                <button class="type-launch-card" data-quick-import="${c.type}">
+                  <span class="tl-icon">${c.icon}</span>
+                  <strong>${escapeHtml(c.title)}</strong>
+                  <span>${escapeHtml(c.desc)}</span>
+                </button>
+              `).join('')}
             </div>
           </div>
           ${this.renderUploadModal()}
@@ -119,7 +118,7 @@ export class ExamModule {
           </div>
           <div class="exam-banner-right">
             <select id="exam-paper-select" class="banner-select" aria-label="切换试卷">
-              ${this.state.examPapers.map((p, idx) => `
+              ${this.papersList.map((p, idx) => `
                 <option value="${idx}" ${idx === this.paperIdx ? 'selected' : ''}>[${escapeHtml(p.book)}] ${escapeHtml(p.title.slice(0, 26))}</option>
               `).join('')}
             </select>
@@ -669,7 +668,7 @@ export class ExamModule {
       if (sel) sel.value = preset;
       modal?.classList.remove('hidden');
     };
-    this.root.querySelector('#btn-empty-upload-auto')?.addEventListener('click', () => openUpload('auto'));
+    this.root.querySelector('#btn-empty-upload-auto')?.addEventListener('click', () => openUpload(this.config.defaultPreset));
     this.root.querySelectorAll('[data-quick-import]').forEach(btn => {
       btn.addEventListener('click', () => openUpload(btn.dataset.quickImport));
     });
@@ -697,7 +696,7 @@ export class ExamModule {
         } else if (file.name.toLowerCase().endsWith('.json')) {
           const obj = JSON.parse(await file.text());
           if (obj.sections) {
-            this.state.examPapers.unshift(obj);
+            this.papersList.unshift(obj);
             this.paperIdx = 0;
             this.sectionIdx = 0;
             this.onSave();
@@ -729,8 +728,8 @@ export class ExamModule {
         }
         this.sectionIdx = this.currentPaper.sections.length - 1;
       } else {
-        const newPaper = parseRawExamText(raw, title || '自定义导入试卷', type);
-        this.state.examPapers.unshift(newPaper);
+        const newPaper = parseRawExamText(raw, title || '自定义导入课件', type);
+        this.papersList.unshift(newPaper);
         this.paperIdx = 0;
         this.sectionIdx = 0;
       }
@@ -769,8 +768,8 @@ export class ExamModule {
     });
 
     this.root.querySelector('#btn-del-paper')?.addEventListener('click', () => {
-      if (!confirm('确认删除当前试卷吗？')) return;
-      this.state.examPapers.splice(this.paperIdx, 1);
+      if (!confirm('确认删除当前课件吗？')) return;
+      this.papersList.splice(this.paperIdx, 1);
       this.paperIdx = 0;
       this.sectionIdx = 0;
       this.onSave();
