@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>深圳市华文高级中学 · 高中英语智慧课堂</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Non-intrusive Diagonal Watermark (高楠自用) -->
+  <div id="site-watermark" class="site-watermark" aria-hidden="true"></div>
+
+  <!-- Top Classroom Navigation Shell -->
+  <header class="top-nav">
+    <div class="nav-brand">
+      <div class="brand-logo" aria-hidden="true">HW</div>
+      <div class="brand-text">
+        <div class="brand-school" id="nav-school-name">深圳市华文高级中学</div>
+        <div class="brand-sub">高中英语一体化智慧课堂</div>
+      </div>
+    </div>
+
+    <!-- Primary 3 Clear Module Tabs -->
+    <nav class="nav-tabs" aria-label="核心教学板块">
+      <button class="nav-tab active" data-tab="vocab">🌅 早读 · 配图背词</button>
+      <button class="nav-tab" data-tab="exam">📝 试卷讲评 · 语境翻译</button>
+      <button class="nav-tab" data-tab="listening">🎧 听力精听 · ±3s同步</button>
+    </nav>
+
+    <!-- Classroom Quick Toolbox Buttons -->
+    <div class="nav-tools">
+      <button class="top-tool-btn" id="btn-top-whiteboard" title="开启手写笔/鼠标/触屏划线与橡皮擦白板">✍️ 手写划线</button>
+      <button class="top-tool-btn" id="btn-top-rollcall" title="课堂随机点名">🎲 点名</button>
+      <button class="top-tool-btn" id="btn-top-timer" title="高考限时倒计时">⏱ 计时</button>
+      <button class="top-tool-btn" id="btn-top-settings" title="切换权威翻译端口与导入导出课件包">
+        🌐 <span id="nav-engine-badge">权威在线译</span>
+      </button>
+      <button class="top-tool-btn" id="btn-top-fullscreen" title="教室大屏全屏 (快捷键 F)">⛶ 全屏</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace Panels -->
+  <main class="app-main">
+    <section id="panel-vocab" class="module-panel"></section>
+    <section id="panel-exam" class="module-panel hidden"></section>
+    <section id="panel-listening" class="module-panel hidden"></section>
+  </main>
+
+  <!-- Fullscreen Multi-Input Whiteboard Overlay (Mouse / Stylus / Touch + Eraser) -->
+  <canvas id="whiteboard-canvas" class="wb-canvas"></canvas>
+  <div id="whiteboard-toolbar" class="wb-toolbar hidden"></div>
+
+  <!-- Floating Classroom Tools -->
+  <div id="timer-widget" class="timer-widget hidden"></div>
+  <div id="rollcall-modal" class="modal-backdrop hidden"></div>
+  <div id="settings-modal" class="modal-backdrop hidden"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
