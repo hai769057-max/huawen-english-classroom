@@ -204,8 +204,9 @@ export class ListeningModule {
             </button>
           </div>
           <div class="lt-right">
+            <button class="tool-pill pill-emerald" id="btn-open-listen-zh-modal">📥 导入标准译文</button>
             <button class="tool-pill pill-teal" id="btn-translate-script" ${this.translating ? 'disabled' : ''}>
-              ${this.translating ? '⏳ 正在翻译...' : '✨ 一键语境翻译原文'}
+              ${this.translating ? '⏳ 正在翻译...' : '✨ 在线辅助翻译'}
             </button>
           </div>
         </div>
@@ -257,6 +258,42 @@ export class ListeningModule {
             <div class="modal-footer">
               <button class="btn-outline" id="cancel-script-modal">取消</button>
               <button class="btn-royal" id="confirm-script-import">导入听力原文</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Import Authoritative Listening Translation Modal -->
+        <div class="modal-backdrop hidden" id="listen-zh-modal">
+          <div class="modal-card modal-lg">
+            <div class="modal-head">
+              <h3>📥 导入 / 精校听力标准中文译文（共 ${sents.length} 句）</h3>
+              <button class="modal-close" id="close-listen-zh-modal">✕</button>
+            </div>
+            <div class="modal-body">
+              <label class="file-pick-box">
+                <input type="file" id="listen-zh-file-input" accept=".docx,.txt" hidden />
+                <strong>📁 上传听力中文译文 Word (.docx) 或文本 (.txt)</strong>
+                <span>读取后按行一一对应到每句英文听力原文</span>
+              </label>
+              <div class="form-group">
+                <label>整篇粘贴中文译文（一行对应一句）</label>
+                <textarea id="listen-zh-bulk" class="textarea-field" rows="4" placeholder="粘贴标准中文译文（每行一句），点击下方按钮一键对齐..."></textarea>
+                <div class="manage-btn-row">
+                  <button class="btn-emerald" id="btn-distribute-listen-zh">⬇ 一键按句对齐到下方</button>
+                </div>
+              </div>
+              <div class="zh-align-list">
+                ${sents.map((s, idx) => `
+                  <div class="zh-align-item">
+                    <div class="zh-align-en"><strong>第 ${idx + 1} 句：</strong>${escapeHtml(s.en)}</div>
+                    <input type="text" class="input-field listen-zh-line" data-lzh-idx="${idx}" value="${escapeHtml(s.zh || '')}" placeholder="输入第 ${idx + 1} 句中文译文..." />
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn-outline" id="cancel-listen-zh-modal">取消</button>
+              <button class="btn-royal" id="save-listen-zh-modal">保存标准译文</button>
             </div>
           </div>
         </div>
@@ -460,8 +497,54 @@ export class ListeningModule {
       });
     });
 
-    // Translate transcript
+    // Translate transcript & Import Authoritative Listening Translation
     this.root.querySelector('#btn-translate-script')?.addEventListener('click', () => this.translateTranscript());
+
+    const lzhModal = this.root.querySelector('#listen-zh-modal');
+    const closeLzh = () => lzhModal?.classList.add('hidden');
+    this.root.querySelector('#btn-open-listen-zh-modal')?.addEventListener('click', () => {
+      if (!this.lesson.sentences.length) return alert('请先上传或粘贴英文听力原文，再导入对应的中文译文。');
+      lzhModal?.classList.remove('hidden');
+    });
+    this.root.querySelector('#close-listen-zh-modal')?.addEventListener('click', closeLzh);
+    this.root.querySelector('#cancel-listen-zh-modal')?.addEventListener('click', closeLzh);
+
+    const applyListenZhBulk = (text) => {
+      const lines = text.replace(/\r\n/g, '\n').split(/\n+/).map(s => s.trim()).filter(Boolean);
+      const inputs = Array.from(this.root.querySelectorAll('.listen-zh-line'));
+      lines.forEach((line, i) => { if (inputs[i]) inputs[i].value = line; });
+    };
+
+    this.root.querySelector('#listen-zh-file-input')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = f.name.toLowerCase().endsWith('.docx') ? (await parseDocxFile(f)).rawText : await f.text();
+        const bulk = this.root.querySelector('#listen-zh-bulk');
+        if (bulk) bulk.value = text;
+        applyListenZhBulk(text);
+      } catch (err) {
+        alert('译文读取失败：' + err.message);
+      }
+    });
+
+    this.root.querySelector('#btn-distribute-listen-zh')?.addEventListener('click', () => {
+      const text = this.root.querySelector('#listen-zh-bulk')?.value || '';
+      if (!text.trim()) return alert('请先粘贴或上传中文译文');
+      applyListenZhBulk(text);
+    });
+
+    this.root.querySelector('#save-listen-zh-modal')?.addEventListener('click', () => {
+      this.root.querySelectorAll('.listen-zh-line').forEach(inp => {
+        const idx = Number(inp.dataset.lzhIdx);
+        if (this.lesson.sentences[idx]) this.lesson.sentences[idx].zh = inp.value.trim();
+      });
+      this.showZh = true;
+      this.statusTip = '✅ 已导入并保存权威听力中文译文。';
+      this.onSave();
+      closeLzh();
+      this.render();
+    });
 
     // Script Upload Modal
     const modal = this.root.querySelector('#script-upload-modal');

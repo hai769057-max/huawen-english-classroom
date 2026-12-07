@@ -149,8 +149,9 @@ export class ExamModule {
             <button class="tool-pill ${this.highlightSecondary ? 'pill-amber-on' : ''}" id="btn-toggle-secondary">💡 熟词生义</button>
             <button class="tool-pill ${this.showAllTrans ? 'pill-blue-on' : ''}" id="btn-toggle-all-trans">显示全部翻译</button>
             <button class="tool-pill ${this.hideAnswers ? 'pill-rose-on' : ''}" id="btn-toggle-hide-ans">${this.hideAnswers ? '🔓 显示答案' : '🙈 隐藏答案（自测）'}</button>
+            <button class="tool-pill pill-emerald" id="btn-open-import-zh" title="上传或粘贴权威标准中文译文，按段自动对齐">📥 导入标准译文</button>
             <button class="tool-pill pill-teal" id="btn-run-context-trans" ${this.translating ? 'disabled' : ''}>
-              ${this.translating ? '⏳ 正在翻译...' : '✨ 一键语境翻译本篇'}
+              ${this.translating ? '⏳ 正在翻译...' : '✨ 在线辅助翻译'}
             </button>
             <button class="tool-pill" onclick="window.print()">🖨 打印 / PDF</button>
           </div>
@@ -182,6 +183,7 @@ export class ExamModule {
         </div>
 
         ${this.renderUploadModal()}
+        ${this.renderImportZhModal(sec)}
         <div class="word-popover hidden" id="word-lookup-popover"></div>
       </div>
     `;
@@ -223,13 +225,60 @@ export class ExamModule {
             </div>
 
             <div class="form-group">
-              <label>试题原文内容（支持粘贴中英双语、带答案与解析）</label>
-              <textarea id="upload-paper-text" class="textarea-field" rows="9" placeholder="粘贴示例提示：&#10;• 阅读：直接粘贴英文段落 + 1. 题干 + A. B. C. D. + 答案: C&#10;• 七选五：段落中用 ___36___ 或 (36) 标空，下方附 A. ~ G. 七个候选句 + 答案: 36-C 37-A...&#10;• 完形：文中用 ___41___ 或 (41) 标空，下方附 41. A. xxx B. xxx C. xxx D. xxx&#10;• 语法填空：文中写 ___56___ (develop) 或 ___57___，下方附 56. developing"></textarea>
+              <label>试题原文内容（支持粘贴中英隔行双语、带答案与解析）</label>
+              <textarea id="upload-paper-text" class="textarea-field" rows="8" placeholder="粘贴示例提示：&#10;• 阅读：直接粘贴英文段落 + 1. 题干 + A. B. C. D. + 答案: C&#10;• 七选五：段落中用 ___36___ 或 (36) 标空，下方附 A. ~ G. 七个候选句 + 答案: 36-C 37-A...&#10;• 完形：文中用 ___41___ 或 (41) 标空，下方附 41. A. xxx B. xxx C. xxx D. xxx&#10;• 语法填空：文中写 ___56___ (develop) 或 ___57___，下方附 56. developing"></textarea>
+            </div>
+            <div class="form-group">
+              <label>权威标准中文译文（选填 · 每段一行，导入时自动按段绑定到英文段落）</label>
+              <textarea id="upload-paper-zh" class="textarea-field" rows="4" placeholder="如果手头已有教辅/教研组标准中文译文，可直接粘贴到这里（一段一行），跳过在线机翻！"></textarea>
             </div>
           </div>
           <div class="modal-footer">
             <button class="btn-outline" id="cancel-upload-modal">取消</button>
             <button class="btn-royal" id="confirm-upload-paper">${isAppend ? '追加到当前试卷' : '立即解析并进入讲评'}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderImportZhModal(sec) {
+    const paras = sec?.paragraphs || [];
+    return `
+      <div class="modal-backdrop hidden" id="import-zh-modal">
+        <div class="modal-card modal-lg">
+          <div class="modal-head">
+            <h3>📥 导入 / 精校权威标准中文译文（共 ${paras.length} 段）</h3>
+            <button class="modal-close" id="close-zh-modal">✕</button>
+          </div>
+          <div class="modal-body">
+            <label class="file-pick-box">
+              <input type="file" id="zh-file-input" accept=".docx,.txt,.md" hidden />
+              <strong>📁 上传标准译文 Word (.docx) 或文本 (.txt)</strong>
+              <span>读取后自动按段落拆分，点击「一键按段填入下方」即可与英文逐段绑定</span>
+            </label>
+            <div class="form-group">
+              <label>方式一：整篇粘贴标准中文译文（按段落换行自动对齐）</label>
+              <textarea id="zh-bulk-paste" class="textarea-field" rows="4" placeholder="粘贴权威标准中文译文（一段一行），然后点击右侧按钮一键按段分发..."></textarea>
+              <div class="manage-btn-row">
+                <button class="btn-emerald" id="btn-distribute-zh">⬇ 一键按段对齐到下方逐段框</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>方式二：逐段中英对照精校（可直接修改任意段落）</label>
+              <div class="zh-align-list">
+                ${paras.map((p, idx) => `
+                  <div class="zh-align-item">
+                    <div class="zh-align-en"><strong>第 ${idx + 1} 段：</strong>${escapeHtml(p.en)}</div>
+                    <textarea class="textarea-field zh-para-input" data-zh-idx="${idx}" rows="2" placeholder="输入第 ${idx + 1} 段标准中文译文...">${escapeHtml(p.zh || '')}</textarea>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn-outline" id="cancel-zh-modal">取消</button>
+            <button class="btn-royal" id="save-zh-modal">保存标准译文并展示</button>
           </div>
         </div>
       </div>
@@ -716,10 +765,20 @@ export class ExamModule {
       const type = this.root.querySelector('#upload-section-type')?.value || 'auto';
       const title = (this.root.querySelector('#upload-paper-title')?.value || '').trim();
       const raw = (this.root.querySelector('#upload-paper-text')?.value || '').trim();
+      const zhRaw = (this.root.querySelector('#upload-paper-zh')?.value || '').trim();
       if (!raw) return alert('请上传文件或粘贴试题文本');
+
+      const applyBulkZh = (sec) => {
+        if (!zhRaw || !sec?.paragraphs?.length) return;
+        const zhLines = zhRaw.replace(/\r\n/g, '\n').split(/\n+/).map(s => s.trim()).filter(Boolean);
+        sec.paragraphs.forEach((p, idx) => {
+          if (zhLines[idx]) p.zh = zhLines[idx];
+        });
+      };
 
       if (this.uploadMode === 'append_section' && this.currentPaper) {
         const newSec = parseExamSection(raw, type === 'auto' ? 'reading' : type, title);
+        applyBulkZh(newSec);
         this.currentPaper.sections.push(newSec);
         this.currentPaper.subtitle = `教师导入讲评课件 · 共 ${this.currentPaper.sections.length} 个题型板块 · 支持融合语境翻译与手写笔批注`;
         this.currentPaper.book = this.currentPaper.sections.length > 1 ? '全卷综合' : newSec.tabName;
@@ -729,12 +788,13 @@ export class ExamModule {
         this.sectionIdx = this.currentPaper.sections.length - 1;
       } else {
         const newPaper = parseRawExamText(raw, title || '自定义导入课件', type);
+        if (newPaper.sections[0]) applyBulkZh(newPaper.sections[0]);
         this.papersList.unshift(newPaper);
         this.paperIdx = 0;
         this.sectionIdx = 0;
       }
       this.subMode = 'walkthrough';
-      this.showAllTrans = false;
+      this.showAllTrans = Boolean(zhRaw);
       this.revealedGaps.clear();
       this.onSave();
       closeModal();
@@ -803,6 +863,45 @@ export class ExamModule {
     });
     this.root.querySelector('#btn-exam-switch-engine')?.addEventListener('click', () => this.onOpenSettings());
     this.root.querySelector('#btn-run-context-trans')?.addEventListener('click', () => this.runContextualTranslation());
+
+    // Authoritative Chinese Translation Import Modal
+    const zhModal = this.root.querySelector('#import-zh-modal');
+    const closeZh = () => zhModal?.classList.add('hidden');
+    this.root.querySelector('#btn-open-import-zh')?.addEventListener('click', () => zhModal?.classList.remove('hidden'));
+    this.root.querySelector('#close-zh-modal')?.addEventListener('click', closeZh);
+    this.root.querySelector('#cancel-zh-modal')?.addEventListener('click', closeZh);
+
+    this.root.querySelector('#zh-file-input')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = f.name.toLowerCase().endsWith('.docx') ? (await parseDocxFile(f)).rawText : await f.text();
+        const box = this.root.querySelector('#zh-bulk-paste');
+        if (box) box.value = text;
+        this.distributeZhBulk(text);
+      } catch (err) {
+        alert('译文文件读取失败：' + err.message);
+      }
+    });
+
+    this.root.querySelector('#btn-distribute-zh')?.addEventListener('click', () => {
+      const text = this.root.querySelector('#zh-bulk-paste')?.value || '';
+      if (!text.trim()) return alert('请先上传或粘贴中文译文');
+      this.distributeZhBulk(text);
+    });
+
+    this.root.querySelector('#save-zh-modal')?.addEventListener('click', () => {
+      const paras = this.currentSection?.paragraphs || [];
+      this.root.querySelectorAll('.zh-para-input').forEach(ta => {
+        const idx = Number(ta.dataset.zhIdx);
+        if (paras[idx]) paras[idx].zh = ta.value.trim();
+      });
+      this.showAllTrans = true;
+      this.translateStatus = '✅ 已导入并保存权威标准中文译文（已锁定，不依赖在线机翻）。';
+      this.onSave();
+      closeZh();
+      this.render();
+    });
 
     // Inline paragraph translation toggle & edit
     this.root.querySelectorAll('[data-toggle-para]').forEach(btn => {
@@ -947,6 +1046,23 @@ export class ExamModule {
         if (item) { item.accuracy = Math.max(0, Math.min(100, Number(inp.value) || 0)); this.onSave(); this.render(); }
       });
     });
+  }
+
+  distributeZhBulk(rawText) {
+    const lines = rawText.replace(/\r\n/g, '\n').split(/\n+/).map(s => s.trim()).filter(Boolean);
+    const inputs = Array.from(this.root.querySelectorAll('.zh-para-input'));
+    if (!inputs.length || !lines.length) return;
+    if (lines.length >= inputs.length) {
+      // Map 1-to-1; if extra trailing lines, merge into last paragraph
+      inputs.forEach((inp, idx) => {
+        if (idx === inputs.length - 1) inp.value = lines.slice(idx).join('\n');
+        else inp.value = lines[idx];
+      });
+    } else {
+      lines.forEach((line, idx) => {
+        if (inputs[idx]) inputs[idx].value = line;
+      });
+    }
   }
 
   async runContextualTranslation() {

@@ -2173,3 +2173,33 @@ html, body {
 @media print {
   .penbox-dock { display: none !important; }
 }
+
+
+/* Authoritative Chinese Translation Import & Alignment Modal */
+.pill-emerald {
+  background: #ECFDF5;
+  border-color: #10B981;
+  color: #047857;
+}
+.pill-emerald:hover { background: #D1FAE5; }
+.zh-align-list {
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+.zh-align-item {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.zh-align-en {
+  font-family: Georgia, "Segoe UI", serif;
+  font-size: 13px;
+  color: #334155;
+  margin-bottom: 6px;
+  line-height: 1.5;
+}

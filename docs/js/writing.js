@@ -91,8 +91,9 @@ export class WritingModule {
               ${list.map((t, idx) => `<option value="${idx}" ${idx === this.taskIdx ? 'selected' : ''}>${escapeHtml(t.title)}</option>`).join('')}
             </select>
             ${isCont && task.promptEn ? `
+              <button class="tool-pill pill-emerald" id="btn-import-writing-zh">📥 导入标准译文</button>
               <button class="tool-pill pill-teal" id="btn-trans-writing-prompt" ${this.translating ? 'disabled' : ''}>
-                ${this.translating ? '⏳ 正在翻译...' : '✨ 一键语境翻译续写原文'}
+                ${this.translating ? '⏳ 正在翻译...' : '✨ 在线辅助翻译'}
               </button>
             ` : ''}
           </div>
@@ -299,6 +300,19 @@ export class WritingModule {
     });
     this.root.querySelector('#wc-upgraded-area')?.addEventListener('input', (e) => {
       if (this.currentTask) { this.currentTask.upgradedSample = e.target.value; this.onSave(); }
+    });
+
+    // Import authoritative translation for continuation prompt
+    this.root.querySelector('#btn-import-writing-zh')?.addEventListener('click', () => {
+      const t = this.currentTask;
+      if (!t) return;
+      const edited = prompt('粘贴或编辑续写阅读原文的权威标准中文译文：', t.promptZh || '');
+      if (edited !== null) {
+        t.promptZh = edited.trim();
+        this.statusTip = '✅ 已保存权威续写原文中文译文。';
+        this.onSave();
+        this.render();
+      }
     });
 
     // Translate continuation prompt
