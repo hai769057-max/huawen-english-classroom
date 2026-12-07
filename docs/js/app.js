@@ -94,16 +94,17 @@ class ClassroomApp {
     // 2. 听力讲评 (±3s / 打点切句 / 挖空精听)
     this.listenMod = new ListeningModule(this.listenRoot, this.state, this.saveState);
 
-    // 3. 阅读讲评 (Reading A/B/C/D + 七选五)
+    // 3. 阅读讲评 (Reading A/B/C/D + 七选五 + 完形填空)
     this.readingMod = new ExamModule(this.readingRoot, this.state, this.saveState, () => this.openSettings(), {
       storageField: 'readingPapers',
-      heading: '📖 阅读讲评 · 语境融合翻译与逻辑精讲',
-      subtitle: '支持阅读理解 A/B/C/D 篇与七选五导入，内置融合语境翻译、熟词生义标亮、长难句拆解与随屏滚动手写批注',
+      heading: '📖 阅读讲评 · 阅读理解 / 七选五 / 完形填空',
+      subtitle: '全面支持阅读 A/B/C/D 篇、七选五与完形填空（15空）导入，内置标准译文导入、熟词生义标亮、长难句拆解与随屏滚动手写批注',
       defaultPreset: 'reading',
       quickCards: [
-        { type: 'reading', icon: '📖', title: '导入阅读理解 (A/B/C/D)', desc: '左右分栏讲评、单段语境翻译、熟词生义与长难句自动拆解' },
-        { type: 'seven_five', icon: '🧩', title: '导入七选五 (阅读第二节)', desc: '原文嵌空 + A–G 候选句池 + 代词/转折词逻辑线索自动高亮' },
-        { type: 'auto', icon: '📑', title: '多篇阅读整套导入', desc: '一次上传含多篇阅读或七选五的 Word / 文本自动分节' }
+        { type: 'reading', icon: '📖', title: '导入阅读理解 (A/B/C/D)', desc: '左右分栏讲评、单段标准译文对照、熟词生义与长难句拆解' },
+        { type: 'seven_five', icon: '🧩', title: '导入七选五 (阅读第二节)', desc: '原文嵌空 + A–G 候选句池 + 代词/转折词逻辑线索高亮' },
+        { type: 'cloze', icon: '🎯', title: '导入完形填空 (15空)', desc: '15 空直接嵌进原文，点空联动右侧 A/B/C/D 语境解析与词义复现' },
+        { type: 'auto', icon: '📑', title: '多篇语篇整套导入', desc: '一次上传含阅读、七选五、完形的 Word / 文本自动分节' }
       ]
     });
 
