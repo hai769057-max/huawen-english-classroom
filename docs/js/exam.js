@@ -7,6 +7,7 @@ import {
   findSecondaryMeaningsInText,
   analyzeComplexSentences,
   lookupAuthoritativeWord,
+  autoAnalyzeExamSection,
   TRANSLATION_MODES
 } from './translator.js';
 
@@ -149,6 +150,7 @@ export class ExamModule {
             <button class="tool-pill ${this.highlightSecondary ? 'pill-amber-on' : ''}" id="btn-toggle-secondary">💡 熟词生义</button>
             <button class="tool-pill ${this.showAllTrans ? 'pill-blue-on' : ''}" id="btn-toggle-all-trans">显示全部翻译</button>
             <button class="tool-pill ${this.hideAnswers ? 'pill-rose-on' : ''}" id="btn-toggle-hide-ans">${this.hideAnswers ? '🔓 显示答案' : '🙈 隐藏答案（自测）'}</button>
+            <button class="tool-pill pill-purple" id="btn-auto-analyze" ${this.translating ? 'disabled' : ''} title="即使上传的是完全空白无答案的试卷，也能自动定位原文证据句并生成解析">🧠 智能解析与定位出处</button>
             <button class="tool-pill pill-emerald" id="btn-open-import-zh" title="上传或粘贴权威标准中文译文，按段自动对齐">📥 导入标准译文</button>
             <button class="tool-pill pill-teal" id="btn-run-context-trans" ${this.translating ? 'disabled' : ''}>
               ${this.translating ? '⏳ 正在翻译...' : '✨ 在线辅助翻译'}
@@ -415,6 +417,7 @@ export class ExamModule {
                         </button>`;
                       }).join('')}
                     </div>
+                    <button class="btn-locate-origin" data-locate-q="${q.id}" title="定位到左侧文中该空">定位 ↩</button>
                   </div>
                   ${!this.hideAnswers && q.analysis ? `<div class="cloze-note">解析：${escapeHtml(q.analysis)}</div>` : ''}
                 </div>
@@ -456,7 +459,10 @@ export class ExamModule {
                         ${q.hasHint ? `提示词：<code>${escapeHtml(q.hint)}</code>` : '无提示词（虚词 / 从句连词）'}
                       </span>
                     </div>
-                    <button class="tiny-btn" data-edit-gr-q="${q.id}">✎ 填答案/解析</button>
+                    <div class="q-card-head-ops">
+                      <button class="btn-locate-origin" data-locate-q="${q.id}">定位原文 ↩</button>
+                      <button class="tiny-btn" data-edit-gr-q="${q.id}">✎ 编辑</button>
+                    </div>
                   </div>
                   <div class="q-tags-row">
                     <span class="q-tag ${q.hasHint ? 'q-tag-primary' : 'q-tag-amber'}">${q.hasHint ? '有提示词' : '无提示词'}</span>
@@ -569,6 +575,7 @@ export class ExamModule {
 
   renderQuestionCard(q) {
     const isFocused = this.activeQId === q.id;
+    const diffClass = q.difficulty === '难' ? 'diff-hard' : q.difficulty === '中' ? 'diff-mid' : 'diff-easy';
     return `
       <div class="q-card ${isFocused ? 'q-card-focused' : ''}" id="qcard-${q.id}" data-qid="${q.id}">
         <div class="q-card-head">
@@ -576,8 +583,18 @@ export class ExamModule {
             <span class="q-num-badge">${q.num}</span>
             <span class="q-stem-text">${escapeHtml(q.stem)}</span>
           </div>
-          <button class="tiny-btn" data-edit-reading-q="${q.id}">✎ 编辑解析</button>
+          <div class="q-card-head-ops">
+            <button class="btn-locate-origin" data-locate-q="${q.id}" title="在左侧原文标黄高亮并滚动定位本题出处">定位原文 ↩</button>
+            <button class="tiny-btn" data-bind-selection-q="${q.id}" title="先在左侧用鼠标划选任意证据句，再点此一键绑定为本题出处">📌 绑定选中句</button>
+            <button class="tiny-btn" data-edit-reading-q="${q.id}">✎ 编辑</button>
+          </div>
         </div>
+        ${(q.tags && q.tags.length) || q.difficulty ? `
+          <div class="q-tags-row">
+            ${(q.tags || []).map((t, idx) => `<span class="q-tag ${idx === 0 ? 'q-tag-primary' : ''}">${escapeHtml(t)}</span>`).join('')}
+            ${q.difficulty ? `<span class="q-diff ${diffClass}">难度 ${escapeHtml(q.difficulty)}</span>` : ''}
+          </div>
+        ` : ''}
         <div class="q-options-list" style="margin-top:8px">
           ${(q.options || []).map(opt => {
             const isCorrect = !this.hideAnswers && opt.label === q.answer;
@@ -590,7 +607,7 @@ export class ExamModule {
         </div>
         ${this.hideAnswers ? `<div class="q-hidden-notice">答案与解析已隐藏（课堂自测模式）</div>` : `
           <div class="q-analysis-box">
-            <div class="qa-row"><span class="qa-label">答案</span><strong class="qa-ans">${escapeHtml(q.answer || '点击选项设定')}</strong></div>
+            <div class="qa-row"><span class="qa-label">答案</span><strong class="qa-ans">${escapeHtml(q.answer || '点击选项设定或点顶部「智能解析」')}</strong></div>
             ${q.evidenceText ? `<div class="qa-row"><span class="qa-label">出处</span><span class="qa-evidence">${escapeHtml(q.evidenceText)}</span></div>` : ''}
             ${q.analysis ? `<div class="qa-row"><span class="qa-label">解析</span><span>${escapeHtml(q.analysis)}</span></div>` : ''}
             ${q.pitfall ? `<div class="qa-row"><span class="qa-label qa-warn">易错</span><span class="qa-pitfall">${escapeHtml(q.pitfall)}</span></div>` : ''}
@@ -862,7 +879,66 @@ export class ExamModule {
       this.render();
     });
     this.root.querySelector('#btn-exam-switch-engine')?.addEventListener('click', () => this.onOpenSettings());
+    this.root.querySelector('#btn-auto-analyze')?.addEventListener('click', () => this.runAutoAnalysis());
     this.root.querySelector('#btn-run-context-trans')?.addEventListener('click', () => this.runContextualTranslation());
+
+    // Bidirectional Locate Origin (Question -> Passage Evidence Highlight OR Gap Pill)
+    this.root.querySelectorAll('[data-locate-q]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const qId = btn.dataset.locateQ;
+        this.activeQId = qId;
+        this.render();
+        const target = this.root.querySelector(`.evidence-span[data-jump-q="${qId}"]`)
+          || this.root.querySelector(`.inline-gap-pill[data-gap-qid="${qId}"]`);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.classList.add('evidence-pulse');
+        } else {
+          this.translateStatus = '💡 本题尚未绑定原文出处：请点顶部「🧠 智能解析与定位出处」自动匹配，或直接在左侧原文用鼠标选中证据句后点本题的「📌 绑定选中句」。';
+          this.render();
+        }
+      });
+    });
+
+    // Bidirectional Passage -> Question jump
+    this.root.querySelectorAll('.evidence-span[data-jump-q]').forEach(span => {
+      span.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const qId = span.dataset.jumpQ;
+        this.activeQId = qId;
+        this.render();
+        this.root.querySelector(`#qcard-${qId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+
+    // Manual Bind Selected Text in Passage as Evidence for Question
+    this.root.querySelectorAll('[data-bind-selection-q]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const qId = btn.dataset.bindSelectionQ;
+        const q = this.currentSection?.questions?.find(x => x.id === qId);
+        if (!q) return;
+        const selected = (window.getSelection()?.toString() || '').trim();
+        if (!selected || selected.length < 4) {
+          alert('请先在左侧英文原文中用鼠标划选对应的证据句，再点击「📌 绑定选中句」。');
+          return;
+        }
+        const hitPara = (this.currentSection.paragraphs || []).find(p => p.en.includes(selected));
+        if (!hitPara) {
+          alert('所选内容需位于同一英文段落内，请重新划选单段内的证据句。');
+          return;
+        }
+        // Replace any previous highlight for this qId
+        (this.currentSection.paragraphs || []).forEach(p => {
+          p.highlights = (p.highlights || []).filter(h => h.qId !== qId);
+        });
+        hitPara.highlights.push({ text: selected, qId, manual: true });
+        q.evidenceText = selected;
+        this.activeQId = qId;
+        this.translateStatus = `✅ 已将所选句绑定为第 ${q.num} 题原文出处！现在点击「定位原文 ↩」即可一键高亮跳转。`;
+        this.onSave();
+        this.render();
+      });
+    });
 
     // Authoritative Chinese Translation Import Modal
     const zhModal = this.root.querySelector('#import-zh-modal');
@@ -1062,6 +1138,29 @@ export class ExamModule {
       lines.forEach((line, idx) => {
         if (inputs[idx]) inputs[idx].value = line;
       });
+    }
+  }
+
+  async runAutoAnalysis() {
+    const sec = this.currentSection;
+    if (!sec || !sec.paragraphs?.length) return;
+    this.translating = true;
+    this.translateStatus = '正在分析空白试卷、定位原文证据句并生成解析...';
+    this.render();
+    try {
+      const res = await autoAnalyzeExamSection(sec, this.state.settings, (msg) => {
+        this.translateStatus = msg;
+        const b = this.root.querySelector('.exam-status-banner');
+        if (b) b.textContent = msg;
+      });
+      this.hideAnswers = false;
+      this.translateStatus = `✅ 已完成解析生成并自动定位 ${res.locatedCount} 处原文出处（引擎：${res.engine}）。点击任意题卡「定位原文 ↩」即可高亮跳转！`;
+      this.onSave();
+    } catch (err) {
+      this.translateStatus = '⚠️ ' + err.message;
+    } finally {
+      this.translating = false;
+      this.render();
     }
   }
 

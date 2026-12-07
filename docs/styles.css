@@ -2203,3 +2203,20 @@ html, body {
   margin-bottom: 6px;
   line-height: 1.5;
 }
+
+
+/* Smart Auto Analysis & Locate Origin Enhancements */
+.pill-purple {
+  background: #F5F3FF;
+  border-color: #8B5CF6;
+  color: #6D28D9;
+}
+.pill-purple:hover { background: #EDE9FE; }
+.q-card-head-ops {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
