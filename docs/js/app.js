@@ -2,26 +2,29 @@
 
 import {
   DEFAULT_SCHOOL_NAME,
-  VOCAB_UNITS,
-  EXAM_PAPERS,
-  DEFAULT_LISTENING_LESSON,
+  INITIAL_VOCAB_UNITS,
+  INITIAL_EXAM_PAPERS,
+  INITIAL_LISTENING_LESSON,
+  INITIAL_WRITING_TASKS,
   DEFAULT_CLASS_ROSTER
 } from './data.js';
 import { TRANSLATION_MODES, LLM_PRESETS } from './translator.js';
 import { VocabModule } from './vocab.js';
 import { ExamModule } from './exam.js';
 import { ListeningModule } from './listening.js';
+import { WritingModule } from './writing.js';
 import { WhiteboardAnnotator, RollCallModal, ExamTimerWidget } from './toolbox.js';
 
-const STORAGE_KEY = 'huawen_english_classroom_v1';
+const STORAGE_KEY = 'huawen_english_classroom_v2';
 
 function loadInitialState() {
   const fallback = {
     schoolName: DEFAULT_SCHOOL_NAME,
-    activeTab: 'vocab',
-    vocabUnits: structuredClone(VOCAB_UNITS),
-    examPapers: structuredClone(EXAM_PAPERS),
-    listeningLesson: structuredClone(DEFAULT_LISTENING_LESSON),
+    activeTab: 'exam',
+    vocabUnits: structuredClone(INITIAL_VOCAB_UNITS),
+    examPapers: structuredClone(INITIAL_EXAM_PAPERS),
+    listeningLesson: structuredClone(INITIAL_LISTENING_LESSON),
+    writingTasks: structuredClone(INITIAL_WRITING_TASKS),
     classRoster: [...DEFAULT_CLASS_ROSTER],
     vocabConfig: null,
     settings: {
@@ -55,18 +58,18 @@ class ClassroomApp {
     this.vocabRoot = document.getElementById('panel-vocab');
     this.examRoot = document.getElementById('panel-exam');
     this.listenRoot = document.getElementById('panel-listening');
+    this.writingRoot = document.getElementById('panel-writing');
     this.settingsModal = document.getElementById('settings-modal');
 
     this.saveState = () => {
       try {
-        // Avoid persisting ephemeral blob: URLs for uploaded local audio
         const toSave = {
           ...this.state,
           activeTab: this.activeTab,
           listeningLesson: {
             ...this.state.listeningLesson,
             audioUrl: this.state.listeningLesson.audioUrl?.startsWith('blob:')
-              ? DEFAULT_LISTENING_LESSON.audioUrl
+              ? ''
               : this.state.listeningLesson.audioUrl
           }
         };
@@ -79,6 +82,7 @@ class ClassroomApp {
     this.vocabMod = new VocabModule(this.vocabRoot, this.state, this.saveState);
     this.examMod = new ExamModule(this.examRoot, this.state, this.saveState, () => this.openSettings());
     this.listenMod = new ListeningModule(this.listenRoot, this.state, this.saveState);
+    this.writingMod = new WritingModule(this.writingRoot, this.state, this.saveState);
 
     this.whiteboard = new WhiteboardAnnotator(
       document.getElementById('whiteboard-canvas'),
@@ -123,10 +127,12 @@ class ClassroomApp {
     this.vocabRoot.classList.toggle('hidden', tab !== 'vocab');
     this.examRoot.classList.toggle('hidden', tab !== 'exam');
     this.listenRoot.classList.toggle('hidden', tab !== 'listening');
+    this.writingRoot.classList.toggle('hidden', tab !== 'writing');
 
     if (tab === 'vocab') this.vocabMod.render();
     else if (tab === 'exam') this.examMod.render();
     else if (tab === 'listening') this.listenMod.render();
+    else if (tab === 'writing') this.writingMod.render();
 
     this.saveState();
   }
@@ -243,7 +249,7 @@ class ClassroomApp {
                 ⬆ 导入课件包 (.json)
                 <input type="file" id="input-import-pack" accept=".json" hidden />
               </label>
-              <button class="btn-outline btn-danger-outline" id="btn-reset-demo">↺ 恢复默认示范数据</button>
+              <button class="btn-outline btn-danger-outline" id="btn-reset-demo">🗑 清空全部已导入课件</button>
             </div>
           </div>
         </div>
@@ -306,6 +312,7 @@ class ClassroomApp {
         if (parsed.vocabUnits) this.state.vocabUnits = parsed.vocabUnits;
         if (parsed.examPapers) this.state.examPapers = parsed.examPapers;
         if (parsed.listeningLesson) this.state.listeningLesson = parsed.listeningLesson;
+        if (parsed.writingTasks) this.state.writingTasks = parsed.writingTasks;
         if (parsed.classRoster) this.state.classRoster = parsed.classRoster;
         if (parsed.schoolName) this.state.schoolName = parsed.schoolName;
         this.saveState();
@@ -319,7 +326,7 @@ class ClassroomApp {
     });
 
     this.settingsModal.querySelector('#btn-reset-demo')?.addEventListener('click', () => {
-      if (!confirm('确认恢复为默认的「外研版 + 人教版」示范课件与词库吗？')) return;
+      if (!confirm('确认清空全部已导入的词库、试卷、听力与写作课件吗？')) return;
       localStorage.removeItem(STORAGE_KEY);
       location.reload();
     });

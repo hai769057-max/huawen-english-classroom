@@ -118,7 +118,7 @@ export class ListeningModule {
         <div class="listen-header">
           <div>
             <h2 class="listen-title">🎧 听力精听与原文同步课堂</h2>
-            <p class="listen-sub">${escapeHtml(lesson.title)}</p>
+            <p class="listen-sub">${escapeHtml(lesson.title || '暂未加载听力音频，请点击右侧上传 MP3/WAV/M4A 音频与听力原文')}</p>
           </div>
           <div class="listen-upload-bar">
             <label class="btn-upload-pill">

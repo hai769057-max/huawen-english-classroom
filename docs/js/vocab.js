@@ -3,6 +3,7 @@
 // bespoke visual mnemonic cards, custom image upload, and dual textbook packs.
 
 import { getMnemonicVisual, compressImageFile } from './mnemonics.js';
+import { parseDocxFile } from './docx-parser.js';
 
 export class VocabModule {
   constructor(rootEl, state, onSave) {
@@ -44,7 +45,38 @@ export class VocabModule {
   render() {
     const unit = this.currentUnit;
     const word = this.currentWord;
-    if (!unit) return;
+
+    if (!unit) {
+      this.root.innerHTML = `
+        <div class="vocab-shell">
+          <div class="vocab-header">
+            <div class="vocab-title-group">
+              <h2 class="vocab-brand">🌅 英语早读自动化神器 · 配图助记词库</h2>
+              <p class="vocab-book-meta">${escapeHtml(this.state.schoolName)} · 已清空示例教材，直接导入你的真实单元词表即可开读</p>
+            </div>
+          </div>
+          <div class="empty-hub">
+            <div class="empty-hub-icon">📚</div>
+            <h3>暂未导入早读词库，请上传或粘贴你的单词表</h3>
+            <p class="muted">支持直接上传 <code>.docx</code> / <code>.txt</code> / <code>.csv</code> 词表，或在下方按行粘贴（每行一词，支持 <code>|</code> 或 <code>Tab</code> 分隔：<code>单词 | 音标 | 词性 | 中文释义 | 例句 | 例句翻译 | 助记口诀</code>，只写“单词 | 中文”也能立即使用）。</p>
+            <div class="empty-vocab-box">
+              <label class="file-pick-box">
+                <input type="file" id="vocab-file-import" accept=".docx,.txt,.csv" hidden />
+                <strong>📁 上传本地 Word (.docx) / 文本 (.txt) / CSV 词表</strong>
+                <span>读取后自动填入下方预览框，确认即可生成早读课件</span>
+              </label>
+              <input type="text" id="new-unit-name" class="input-field" placeholder="单元名称，例如：高二英语 Unit 2 重点词汇" style="margin-bottom:10px" />
+              <textarea id="bulk-words-input" class="textarea-field" rows="6" placeholder="直接粘贴词表，例如：&#10;integrity | /ɪnˈteɡrəti/ | n. | 正直诚实 | She showed great integrity. | 她展现出极大的正直。&#10;mature | /məˈtʃʊə(r)/ | adj. | 成熟的"></textarea>
+              <div class="manage-btn-row" style="justify-content:center">
+                <button class="btn-emerald btn-lg" id="btn-import-unit">✨ 生成早读词库并开始</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      this.bindEmptyVocabEvents();
+      return;
+    }
 
     const total = unit.words.length;
     const pct = total ? Math.round(((this.wordIdx + 1) / total) * 100) : 0;
@@ -281,6 +313,22 @@ export class VocabModule {
     `;
   }
 
+  bindEmptyVocabEvents() {
+    this.root.querySelector('#vocab-file-import')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = f.name.toLowerCase().endsWith('.docx') ? (await parseDocxFile(f)).rawText : await f.text();
+        this.root.querySelector('#bulk-words-input').value = text;
+        const nameInp = this.root.querySelector('#new-unit-name');
+        if (nameInp && !nameInp.value) nameInp.value = f.name.replace(/\.[^.]+$/, '');
+      } catch (err) {
+        alert('词表读取失败：' + err.message);
+      }
+    });
+    this.root.querySelector('#btn-import-unit')?.addEventListener('click', () => this.importBulkWords(true));
+  }
+
   bindEvents() {
     const unitSel = this.root.querySelector('#vocab-unit-select');
     if (unitSel) {
@@ -423,16 +471,18 @@ export class VocabModule {
     if (!raw) return alert('请先粘贴或输入词条内容');
     const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
     const parsed = lines.map(line => {
-      const parts = line.split(/\s*[\|｜\t]\s*/);
+      const parts = line.includes('|') || line.includes('｜') || line.includes('\t')
+        ? line.split(/\s*[\|｜\t]\s*/)
+        : line.split(/\s{2,}|,|，/);
       return {
-        word: parts[0] || '',
-        ipa: parts[1] || '',
-        pos: parts[2] || '',
-        meaning: parts[3] || '（待补充释义）',
-        sentence: parts[4] || `Please master the usage of "${parts[0]}" in context.`,
-        sentenceZh: parts[5] || '',
-        mnemonic: parts[6] || '',
-        page: '自编词库'
+        word: (parts[0] || '').trim(),
+        ipa: parts.length >= 4 ? (parts[1] || '').trim() : '',
+        pos: parts.length >= 4 ? (parts[2] || '').trim() : '',
+        meaning: parts.length >= 4 ? (parts[3] || '').trim() : (parts[1] || '（待补充释义）').trim(),
+        sentence: parts[4] ? parts[4].trim() : `Please master the contextual usage of "${(parts[0] || '').trim()}".`,
+        sentenceZh: parts[5] ? parts[5].trim() : '',
+        mnemonic: parts[6] ? parts[6].trim() : '',
+        page: '教师导入'
       };
     }).filter(x => x.word);
 
